@@ -1,18 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.martzneo.audiobridge">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="true"
-        android:label="MartzAudioBridge"
+        android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Material3.DayNight.NoActionBar">
+        android:theme="@style/Theme.AppCompat.DayNight.DarkActionBar">
 
         <activity
             android:name=".MainActivity"
@@ -23,7 +22,12 @@
             </intent-filter>
         </activity>
 
-        <!-- Unlocks simultaneous mic capture alongside BGMI VOICE_COMMUNICATION -->
+        <service
+            android:name=".AudioBridgeService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
         <service
             android:name=".MicUnlockAccessibilityService"
             android:exported="true"
@@ -37,9 +41,6 @@
                 android:resource="@xml/accessibility_config" />
         </service>
 
-        <service
-            android:name=".AudioBridgeService"
-            android:exported="false"
-            android:foregroundServiceType="mediaProjection|microphone" />
     </application>
+
 </manifest>
