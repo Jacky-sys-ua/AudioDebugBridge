@@ -69,10 +69,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnStopBridge.setOnClickListener {
-            val stopIntent = Intent(this, AudioBridgeService::class.java).apply {
-                action = AudioBridgeService.ACTION_STOP
-            }
-            ContextCompat.startForegroundService(this, stopIntent)
+            stopService(Intent(this, AudioBridgeService::class.java))
             tvStatus.text = "STOPPED"
         }
     }
