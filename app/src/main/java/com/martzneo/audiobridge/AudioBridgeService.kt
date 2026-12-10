@@ -82,51 +82,32 @@ class AudioBridgeService : Service() {
             } else null
 
             try {
-                serverSocket = ServerSocket(28200)
-                while (isRunning) {
-                    val client = serverSocket?.accept() ?: break
-                    val out = client.getOutputStream()
-
-                    gameRecorder.startRecording()
-                    micRecorder?.startRecording()
-
-                    val gameBuf = ByteArray(2048)
-                    val micBuf = ByteArray(2048)
-                    val mixedBuf = ByteArray(2048)
-
-                    try {
-                        while (isRunning && !client.isClosed) {
-                            val bytesRead = gameRecorder.read(gameBuf, 0, gameBuf.size)
-                            if (bytesRead > 0) {
-                                if (micRecorder != null) {
-                                    micRecorder.read(micBuf, 0, bytesRead)
-                                    var i = 0
-                                    while (i < bytesRead - 1) {
-                                        val gSample = ((gameBuf[i + 1].toInt() shl 8) or (gameBuf[i].toInt() and 0xFF)).toShort()
-                                        val mSample = ((micBuf[i + 1].toInt() shl 8) or (micBuf[i].toInt() and 0xFF)).toShort()
-                                        val mixed = (gSample.toInt() + mSample.toInt()).coerceIn(-32768, 32767)
-                                        mixedBuf[i] = (mixed and 0xFF).toByte()
-                                        mixedBuf[i + 1] = ((mixed shr 8) and 0xFF).toByte()
-                                        i += 2
-                                    }
-                                    out.write(mixedBuf, 0, bytesRead)
-                                } else {
-                                    out.write(gameBuf, 0, bytesRead)
-                                }
-                            }
-                        }
-                    } catch (_: Exception) {
-                        // PC client disconnected; wait for next reconnect
-                    } finally {
-                        try { gameRecorder.stop() } catch (_: Exception) {}
-                        try { micRecorder?.stop() } catch (_: Exception) {}
-                        try { client.close() } catch (_: Exception) {}
-                    }
-                }
-            } catch (_: Exception) {
-            } finally {
-                gameRecorder.release()
-                micRecorder?.release()
+                val config = AudioPlaybackCaptureConfiguration.Builder(projection)
+                    .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                    .build()
+            
+                val sampleRate = 48000
+                val channelMask = AudioFormat.CHANNEL_IN_STEREO
+                val encoding = AudioFormat.ENCODING_PCM_16BIT
+                val minBuf = AudioRecord.getMinBufferSize(sampleRate, channelMask, encoding)
+                val bufferSize = if (minBuf > 0) minBuf * 2 else 8192
+            
+                val record = AudioRecord.Builder()
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(encoding)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(channelMask)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(bufferSize)
+                    .setAudioPlaybackCaptureConfig(config)
+                    .build()
+            } catch (e: Exception) {
+                Log.e("AudioBridgeService", "Failed to create AudioPlaybackCapture AudioRecord", e)
+                stopSelf()
+                return@thread
             }
         }
 
