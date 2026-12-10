@@ -1,131 +1,106 @@
 package com.martzneo.audiobridge
 
 import android.Manifest
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.view.Gravity
-import android.view.accessibility.AccessibilityManager
-import android.widget.*
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var statusText: TextView
-    private lateinit var mixMicSwitch: Switch
+    private lateinit var tvStatus: TextView
+    private lateinit var cbMixMic: CheckBox
+    private lateinit var btnAccessibility: Button
+    private lateinit var btnStartBridge: Button
+    private lateinit var btnStopBridge: Button
 
-    private val captureLauncher = registerForActivityResult(
+    private val projectionManager: MediaProjectionManager by lazy {
+        getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+    }
+
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        launchScreenCapturePrompt()
+    }
+
+    private val screenCaptureLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
             val serviceIntent = Intent(this, AudioBridgeService::class.java).apply {
-                putExtra("RESULT_CODE", result.resultCode)
-                putExtra("DATA", result.data)
-                putExtra("MIX_MIC", mixMicSwitch.isChecked)
+                putExtra(AudioBridgeService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(AudioBridgeService.EXTRA_DATA, data)
+                putExtra(AudioBridgeService.EXTRA_MIX_MIC, cbMixMic.isChecked)
             }
             ContextCompat.startForegroundService(this, serviceIntent)
-            statusText.text = "Status: ACTIVE (Port 28200 Ready)"
+            tvStatus.text = "ACTIVE (Port ${AudioBridgeService.PORT} Ready)"
         } else {
-            statusText.text = "Status: Screen/Audio Capture Denied"
+            tvStatus.text = "Permission cancelled — tap Start Audio Bridge and select Start now"
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(48, 48, 48, 48)
+        tvStatus = findViewById(R.id.tvStatus)
+        cbMixMic = findViewById(R.id.cbMixMic)
+        btnAccessibility = findViewById(R.id.btnAccessibility)
+        btnStartBridge = findViewById(R.id.btnStartBridge)
+        btnStopBridge = findViewById(R.id.btnStopBridge)
+
+        btnAccessibility.setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
 
-        val title = TextView(this).apply {
-            text = "MartzNEO Hybrid Audio Bridge"
-            textSize = 22f
+        btnStartBridge.setOnClickListener {
+            requestRequiredPermissionsAndStart()
         }
 
-        statusText = TextView(this).apply {
-            text = "Status: Stopped"
-            textSize = 15f
-            setPadding(0, 24, 0, 32)
-        }
-
-        mixMicSwitch = Switch(this).apply {
-            text = "Mix Phone Mic Into Stream (OFF = Use PC Mic)"
-            isChecked = false
-            setPadding(0, 0, 0, 32)
-        }
-
-        val btnAccessibility = Button(this).apply {
-            text = "1. Enable Mic-Unlock Accessibility"
-            setOnClickListener {
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        btnStopBridge.setOnClickListener {
+            val stopIntent = Intent(this, AudioBridgeService::class.java).apply {
+                action = AudioBridgeService.ACTION_STOP
             }
+            ContextCompat.startForegroundService(this, stopIntent)
+            tvStatus.text = "STOPPED"
         }
-
-        val btnStart = Button(this).apply {
-            text = "2. Start Audio Bridge"
-            setOnClickListener {
-                if (!isAccessibilityEnabled()) {
-                    Toast.makeText(this@MainActivity, "Enable MartzAudioBridge in Accessibility first!", Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
-                requestPermissionsAndStart()
-            }
-        }
-
-        val btnStop = Button(this).apply {
-            text = "Stop Bridge"
-            setOnClickListener {
-                stopService(Intent(this@MainActivity, AudioBridgeService::class.java))
-                statusText.text = "Status: Stopped"
-            }
-        }
-
-        root.addView(title)
-        root.addView(statusText)
-        root.addView(mixMicSwitch)
-        root.addView(btnAccessibility)
-        root.addView(btnStart)
-        root.addView(btnStop)
-        setContentView(root)
     }
 
-    private fun isAccessibilityEnabled(): Boolean {
-        val am = getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
-        val enabled = am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_GENERIC)
-        return enabled.any { it.resolveInfo.serviceInfo.packageName == packageName }
-    }
+    private fun requestRequiredPermissionsAndStart() {
+        val needed = mutableListOf<String>()
 
-    private fun requestPermissionsAndStart() {
-        val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.RECORD_AUDIO)
         }
-        val missing = perms.filter {
-            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS)
         }
-        if (missing.isNotEmpty()) {
-            requestPermissions(missing.toTypedArray(), 1001)
+
+        if (needed.isNotEmpty()) {
+            permissionLauncher.launch(needed.toTypedArray())
         } else {
-            val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            captureLauncher.launch(mgr.createScreenCaptureIntent())
+            launchScreenCapturePrompt()
         }
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 1001 && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
-            val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            captureLauncher.launch(mgr.createScreenCaptureIntent())
-        }
+    private fun launchScreenCapturePrompt() {
+        screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
     }
 }
